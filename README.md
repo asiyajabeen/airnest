@@ -16,6 +16,10 @@ Open-Meteo hourly PM2.5 --> core/indoor_model (mass balance) --> core/plan + ris
   against a JSON schema; without an API key a deterministic template is used.
 - **Location:** users can search a city or postal code, or choose to share their current
   browser location. The forecast uses the selected coordinates and local time zone.
+- **Choice impact:** for homes using a gas or biomass stove, users can compare the
+  modeled indoor PM2.5 estimate with the same plan using induction. This is a planning
+  estimate for indoor particles; it does not calculate electricity use, carbon emissions,
+  cost, or measured health outcomes.
 - If live air-quality data is unavailable, the app asks the user to try again instead of
   showing a sample forecast from another place.
 

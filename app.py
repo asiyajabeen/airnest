@@ -1,12 +1,14 @@
 """AirNest Streamlit UI. Thin layer: all numbers come from airnest.core."""
+from dataclasses import replace
 import streamlit as st
 
 from airnest.api.forecast import (get_outdoor_pm25_for_location, search_locations)
 from airnest.core.models import (COOKING_FUELS, DEVICES, MEMBER_TYPES,
                                  VENTILATION, Home, Member, ValidationError)
+from airnest.core.indoor_model import simulate_day
 from airnest.core.plan import build_plan, fmt_hour
 from airnest.core.risk import mean
-from airnest.llm.explain import explain
+from airnest.llm.explain import explain_with_source
 from airnest.ui.charts import day_chart
 from airnest.ui.geolocation import current_location_button
 from airnest.ui.visuals import (CSS, air_scale_html, band_name, hero_html,
@@ -173,11 +175,12 @@ if st.button("Make my plan", type="primary"):
     plan = build_plan(home, outdoor)
     facts = {k: plan[k] for k in ("outdoor_mean", "outdoor_band", "cleanest_start",
                                   "vent_hours", "worst_hours", "impact")}
-    words = explain(facts, language)
+    words, explanation_source = explain_with_source(facts, language)
     kinds = {n: k for n, k in people}
 
     st.caption(f"Data source: {source}")
     st.markdown(f"### {words['summary']}")
+    st.caption(f"Explanation: {explanation_source}")
     room_summary = ", ".join(
         f"{name}: {size / (0.092903 if area_unit == 'ft²' else 1.0):.0f} {area_unit}"
         for name, size in room_areas
@@ -232,6 +235,31 @@ if st.button("Make my plan", type="primary"):
     usual_col.metric("Usual day", band_name(base_avg))
     plan_col.metric("With AirNest", band_name(plan_avg),
                     f"{reduction_pct:.1f}% lower particle level", delta_color="off")
+
+    st.subheader("See the impact of a cooking choice")
+    if home.cooking_fuel in ("lpg", "wood_chulha"):
+        induction_home = replace(home, cooking_fuel="induction")
+        induction_day = simulate_day(
+            induction_home, outdoor, set(plan["vent_hours"]), exhaust_on_cook=True)
+        induction_avg = mean(induction_day)
+        cooking_reduction = ((plan_avg - induction_avg) / plan_avg * 100
+                             if plan_avg > 0 else 0.0)
+        choice_current, choice_alt = st.columns(2)
+        current_fuel_label = "Gas stove" if home.cooking_fuel == "lpg" else "Wood / biomass stove"
+        choice_current.metric(f"Current plan with {current_fuel_label}", band_name(plan_avg))
+        choice_alt.metric("Same plan with induction", band_name(induction_avg),
+                          f"{cooking_reduction:.0f}% lower modeled particles",
+                          delta_color="off")
+        st.caption(
+            "This comparison changes the cooking fuel only. It estimates indoor PM2.5 "
+            "using AirNest's planning assumptions; it does not estimate electricity use, "
+            "carbon emissions, cost, or measured health outcomes. The air-quality label "
+            "may stay the same even when the modeled particle level improves."
+        )
+    elif home.cooking_fuel == "induction":
+        st.info("You selected induction / electric cooking. AirNest models this as a lower indoor-particle option than a flame stove.")
+    else:
+        st.info("You selected no indoor cooking, so there is no cooking-fuel comparison for this home.")
 
     st.subheader("The day, hour by hour")
     st.altair_chart(day_chart(outdoor, plan["indoor_baseline"], plan["indoor_plan"],
